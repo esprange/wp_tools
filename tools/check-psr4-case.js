@@ -1,0 +1,173 @@
+/**
+ * Check PSR-4 namespace and filename case-sensitivity issues.
+ * Reads namespace prefixes and base paths from the target project's composer.json
+ * (autoload.psr-4 and autoload-dev.psr-4). Use from a shared gulp/tooling repo by
+ * passing the target project root as the first argument.
+ *
+ * Usage: node check-psr4-case.js [project-root]
+ *   project-root: path to directory containing composer.json (default: process.cwd())
+ */
+
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { resolve, join, relative } from 'node:path';
+
+const projectRoot = process.argv[2]
+	? resolve(process.argv[2].replace(/[/\\]+$/, ''))
+	: process.cwd();
+
+const composerPath = join(projectRoot, 'composer.json');
+if (!existsSync(composerPath)) {
+	console.error(`composer.json not found at: ${composerPath}`);
+	process.exit(1);
+}
+
+let composer;
+try {
+	composer = JSON.parse(readFileSync(composerPath, 'utf8'));
+} catch (e) {
+	console.error('Invalid JSON in composer.json:', e.message);
+	process.exit(1);
+}
+
+const psr4Entries = [];
+for (const section of ['autoload', 'autoload-dev']) {
+	const psr4 = composer[section]?.['psr-4'];
+	if (psr4 && typeof psr4 === 'object') {
+		for (const [prefix, path] of Object.entries(psr4)) {
+			psr4Entries.push([prefix, path]);
+		}
+	}
+}
+if (psr4Entries.length === 0) {
+	console.error('No PSR-4 autoload entries found in composer.json.');
+	process.exit(1);
+}
+
+/** Recursively list .php files under dir. */
+function listPhpFiles(dir, baseDir, list = []) {
+	const entries = readdirSync(dir, { withFileTypes: true });
+	for (const ent of entries) {
+		const full = join(dir, ent.name);
+		if (ent.isDirectory()) {
+			listPhpFiles(full, baseDir, list);
+		} else if (ent.isFile() && ent.name.endsWith('.php')) {
+			list.push(relative(baseDir, full));
+		}
+	}
+	return list;
+}
+
+/** Strip comments and string literals so we don't match inside them (like PHP token_get_all). */
+function stripCommentsAndStrings(content) {
+	let out = '';
+	let i = 0;
+	const len = content.length;
+	while (i < len) {
+		if (content.slice(i, i + 2) === '//') {
+			i += 2;
+			while (i < len && content[i] !== '\n') i++;
+			continue;
+		}
+		if (content.slice(i, i + 2) === '/*') {
+			i += 2;
+			while (i < len - 1 && content.slice(i, i + 2) !== '*/') i++;
+			i += 2;
+			continue;
+		}
+		const ch = content[i];
+		if (ch === '"' || ch === "'") {
+			const q = ch;
+			out += ' '; // keep length-ish for simpler debugging
+			i++;
+			while (i < len) {
+				if (content[i] === '\\') { i += 2; continue; }
+				if (content[i] === q) { i++; break; }
+				i++;
+			}
+			continue;
+		}
+		out += ch;
+		i++;
+	}
+	return out;
+}
+
+/** Extract namespace from PHP file content (first declaration). */
+function getNamespace(content) {
+	const code = stripCommentsAndStrings(content);
+	const m = code.match(/\bnamespace\s+([\w\\]+)\s*[;{]/);
+	return m ? m[1].trim() : '';
+}
+
+/** Extract first non-anonymous class name from PHP file content. */
+function getClassName(content) {
+	const code = stripCommentsAndStrings(content);
+	// First "class Name" not preceded by "new " (anonymous class)
+	const re = /(?<!new\s)class\s+(\w+)/g;
+	const m = re.exec(code);
+	return m ? m[1] : '';
+}
+
+const errors = [];
+
+for (const [prefix, path] of psr4Entries) {
+	const normalizedPrefix = prefix.trim().replace(/\\+$/, '') + (prefix.trim() ? '\\' : '');
+	const baseDir = join(projectRoot, ...path.replace(/[/\\]+$/, '').split('/'));
+	if (!existsSync(baseDir) || !statSync(baseDir).isDirectory()) {
+		continue;
+	}
+
+	const relPaths = listPhpFiles(baseDir, baseDir);
+	for (const relPath of relPaths) {
+		const filePath = join(baseDir, relPath);
+		const content = readFileSync(filePath, 'utf8');
+		const namespace = getNamespace(content);
+		const className = getClassName(content);
+
+		if (!namespace || !className) {
+			continue;
+		}
+
+		if (normalizedPrefix && !(namespace + '\\').startsWith(normalizedPrefix)) {
+			continue;
+		}
+
+		const subNamespace = namespace.slice(normalizedPrefix.length);
+		const expectedPath = join(
+			...subNamespace.split('\\').filter(Boolean),
+			className + '.php'
+		);
+		const expectedFullPath = join(baseDir, expectedPath);
+
+		try {
+			const realFile = resolve(filePath);
+			const realExpected = resolve(expectedFullPath);
+			if (realFile !== realExpected) {
+				errors.push({
+					file: relPath,
+					namespace,
+					class: className,
+					expected: expectedPath,
+				});
+			}
+		} catch {
+			// expectedFullPath might not exist
+			errors.push({
+				file: relPath,
+				namespace,
+				class: className,
+				expected: expectedPath,
+			});
+		}
+	}
+}
+
+if (errors.length > 0) {
+	console.log('Case-sensitivity mismatches found:');
+	for (const err of errors) {
+		console.log(`- ${err.file} declares ${err.namespace}\\${err.class} but should be ${err.expected}`);
+	}
+	process.exit(1);
+} else {
+	console.log('✅ No PSR-4 case issues found.');
+}
