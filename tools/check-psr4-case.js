@@ -1,12 +1,15 @@
 /**
  * Check PSR-4 namespace and filename case-sensitivity issues.
  * Reads namespace prefixes and base paths from the target project's composer.json
- * (autoload.psr-4 and autoload-dev.psr-4). Use from a shared gulp/tooling repo by
- * passing the target project root as the first argument.
+ * (at projectRoot/composer.json — the project using this tool, e.g. kleistad).
+ * By default only autoload.psr-4 is checked; autoload-dev is skipped so test
+ * classes using the PHPUnit convention (e.g. class Test_Cursus in TestCursus.php)
+ * are not flagged.
  *
- * Usage as module: import { checkPsr4Case } from './tools/check-psr4-case.js'; checkPsr4Case(projectRoot);
- * Usage as CLI:    node check-psr4-case.js [project-root]
+ * Usage as module: checkPsr4Case(projectRoot); or checkPsr4Case(projectRoot, { includeDev: true });
+ * Usage as CLI:    node check-psr4-case.js [project-root] [--dev]
  *   project-root: path to directory containing composer.json (default: process.cwd())
+ *   --dev:        also check autoload-dev.psr-4 (e.g. tests/)
  */
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
@@ -14,9 +17,10 @@ import { resolve, join, relative } from 'node:path';
 
 /**
  * Run the PSR-4 case check. Throws an Error with message if any issues found.
- * @param {string} projectRoot - path to directory containing composer.json
+ * @param {string} projectRoot - path to directory containing composer.json (the project root, e.g. kleistad)
+ * @param {{ includeDev?: boolean }} [options] - includeDev: true to also check autoload-dev (default: false, so tests are skipped)
  */
-export function checkPsr4Case( projectRoot ) {
+export function checkPsr4Case( projectRoot, options = {} ) {
 	const root = resolve(
 		( typeof projectRoot === 'string' ? projectRoot : process.cwd() ).replace(
 			/[/\\]+$/,
@@ -35,8 +39,11 @@ export function checkPsr4Case( projectRoot ) {
 		throw new Error( `Invalid JSON in composer.json: ${ e.message }` );
 	}
 
+	const sections = options.includeDev
+		? [ 'autoload', 'autoload-dev' ]
+		: [ 'autoload' ];
 	const psr4Entries = [];
-	for ( const section of [ 'autoload', 'autoload-dev' ] ) {
+	for ( const section of sections ) {
 		const psr4 = composer[ section ]?.[ 'psr-4' ];
 		if ( psr4 && typeof psr4 === 'object' ) {
 			for ( const [ prefix, pathOrPaths ] of Object.entries( psr4 ) ) {
@@ -193,11 +200,13 @@ export function checkPsr4Case( projectRoot ) {
 // CLI: when run directly, run the check and exit
 const isMain = process.argv[ 1 ]?.endsWith( 'check-psr4-case.js' );
 if ( isMain ) {
-	const projectRoot = process.argv[ 2 ]
-		? resolve( process.argv[ 2 ].replace( /[/\\]+$/, '' ) )
+	const args = process.argv.slice( 2 ).filter( ( a ) => a !== '--dev' );
+	const includeDev = process.argv.includes( '--dev' );
+	const projectRoot = args[ 0 ]
+		? resolve( args[ 0 ].replace( /[/\\]+$/, '' ) )
 		: process.cwd();
 	try {
-		checkPsr4Case( projectRoot );
+		checkPsr4Case( projectRoot, { includeDev } );
 		console.log( '✅ No PSR-4 case issues found.' );
 	} catch ( e ) {
 		console.error( e.message );
