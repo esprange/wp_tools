@@ -200,6 +200,18 @@ function updateJson( cb ) {
 	cb();
 }
 
+function getFtpSecureOption() {
+	const v = ( process.env.FTP_SECURE ?? '' ).toLowerCase();
+	if ( v === 'false' || v === '0' || v === 'no' || v === '' ) {
+		return false;
+	}
+	if ( v === 'implicit' ) {
+		return 'implicit';
+	}
+	// true, 1, yes, explicit, or any other truthy value → use TLS (explicit)
+	return true;
+}
+
 async function uploadFiles() {
 	const client = new Client();
 	try {
@@ -207,7 +219,7 @@ async function uploadFiles() {
 			host: process.env.FTP_HOST,
 			user: process.env.FTP_USER,
 			password: process.env.FTP_PASSWORD,
-			secure: false,
+			secure: getFtpSecureOption(),
 		} );
 		await client.send( 'TYPE I' ); // Binary mode for zip
 		await client.uploadFrom(
