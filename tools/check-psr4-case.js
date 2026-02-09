@@ -17,7 +17,12 @@ import { resolve, join, relative } from 'node:path';
  * @param {string} projectRoot - path to directory containing composer.json
  */
 export function checkPsr4Case( projectRoot ) {
-	const root = resolve( projectRoot.replace( /[/\\]+$/, '' ) );
+	const root = resolve(
+		( typeof projectRoot === 'string' ? projectRoot : process.cwd() ).replace(
+			/[/\\]+$/,
+			''
+		)
+	);
 	const composerPath = join( root, 'composer.json' );
 	if ( ! existsSync( composerPath ) ) {
 		throw new Error( `composer.json not found at: ${ composerPath }` );
@@ -34,8 +39,13 @@ export function checkPsr4Case( projectRoot ) {
 	for ( const section of [ 'autoload', 'autoload-dev' ] ) {
 		const psr4 = composer[ section ]?.[ 'psr-4' ];
 		if ( psr4 && typeof psr4 === 'object' ) {
-			for ( const [ prefix, path ] of Object.entries( psr4 ) ) {
-				psr4Entries.push( [ prefix, path ] );
+			for ( const [ prefix, pathOrPaths ] of Object.entries( psr4 ) ) {
+				const paths = Array.isArray( pathOrPaths )
+					? pathOrPaths
+					: [ pathOrPaths ];
+				for ( const p of paths ) {
+					psr4Entries.push( [ prefix, p ] );
+				}
 			}
 		}
 	}
@@ -115,10 +125,11 @@ export function checkPsr4Case( projectRoot ) {
 
 	const errors = [];
 
-	for ( const [ prefix, path ] of psr4Entries ) {
+	for ( const [ prefix, pathValue ] of psr4Entries ) {
+		const pathStr = typeof pathValue === 'string' ? pathValue : String( pathValue );
 		const normalizedPrefix =
 			prefix.trim().replace( /\\+$/, '' ) + ( prefix.trim() ? '\\' : '' );
-		const baseDir = join( root, ...path.replace( /[/\\]+$/, '' ).split( '/' ) );
+		const baseDir = join( root, ...pathStr.replace( /[/\\]+$/, '' ).split( '/' ) );
 		if ( ! existsSync( baseDir ) || ! statSync( baseDir ).isDirectory() ) {
 			continue;
 		}
