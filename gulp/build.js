@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { Client } from 'basic-ftp';
 import dotenv from 'dotenv';
 import fs from 'fs';
+import { checkPsr4Case } from '../tools/check-psr4-case.js';
 
 dotenv.config();
 
@@ -132,20 +133,15 @@ function composerUpdate( cb ) {
 }
 
 function checkNamespaces( cb ) {
-	// When gulp lives in a shared repo, set PROJECT_ROOT to the target project path;
-	// the script is then expected next to the gulpfile (e.g. check-psr4-case.js).
 	const projectRoot = process.env.PROJECT_ROOT || process.cwd();
-	const scriptPath = process.env.PROJECT_ROOT
-		? resolve( process.cwd(), 'check-psr4-case.js' )
-		: resolve( projectRoot, 'tools', 'check-psr4-case.js' );
-	const cmd = `node "${ scriptPath }" "${ projectRoot }"`;
-	exec( cmd, ( err, stdout, stderr ) => {
-		console.log( stdout );
-		if ( stderr ) {
-			console.error( stderr );
-		}
+	try {
+		checkPsr4Case( projectRoot );
+		console.log( '✅ No PSR-4 case issues found.' );
+		cb();
+	} catch ( err ) {
+		console.error( err.message );
 		cb( err );
-	} );
+	}
 }
 
 // Function to run an npm script
