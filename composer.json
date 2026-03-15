@@ -1,2 +1,8 @@
 {
+  "name": "esprange/wp-tools",
+  "autoload": {
+    "psr-4": {
+      "\\WP_Tools\\": "src/"
+    }
+  }
 }
