@@ -7,7 +7,6 @@ import { Client } from 'basic-ftp';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import { checkPsr4Case } from '../tools/check-psr4-case.js';
-import process from "npm/lib/npm";
 
 dotenv.config();
 
