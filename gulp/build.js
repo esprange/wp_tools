@@ -7,10 +7,12 @@ import { Client } from 'basic-ftp';
 import dotenv from 'dotenv';
 import fs from 'fs';
 import { checkPsr4Case } from '../tools/check-psr4-case.js';
+import process from "npm/lib/npm";
 
 dotenv.config();
 
 const isBeta = process.argv.includes( '--beta' );
+const isAlpha = process.argv.includes( '--alpha' );
 
 // Read package.json
 const packagePath = resolve( './package.json' );
@@ -32,6 +34,9 @@ function incrementVersion( cb ) {
 		let newVersion = `${ major }.${ minor }.${ newPatch }`;
 		if ( isBeta ) {
 			newVersion += '-beta';
+		}
+		if ( isAlpha ) {
+			newVersion += '-alpha';
 		}
 
 		// Update package.json
