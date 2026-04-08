@@ -12,6 +12,11 @@ namespace WP_Tools;
 class PluginUpdate {
 
 	/**
+	 * Site transient key prefix used to indicate an upgrade is in progress.
+	 */
+	private const UPGRADING_TRANSIENT_PREFIX = 'wpt_plugin_upgrading__';
+
+	/**
 	 * Constructor
 	 *
 	 * @param string $version        The version of the plugin.
@@ -24,11 +29,56 @@ class PluginUpdate {
         private string $basename,
         private string $remote_url,
 	    private string $upgrade_action = '',
+		private int $upgrade_delay_seconds = 2,
         ) {
+		// Mark plugin as "upgrading" during the replace-files window so other requests can bail early.
+		add_filter( 'upgrader_pre_install', [ $this, 'before_install' ], accepted_args: 2 );
+		add_filter( 'upgrader_post_install', [ $this, 'after_install' ], accepted_args: 2 );
+
 	    add_action( 'upgrader_process_complete', [ $this, 'after_update' ], accepted_args: 2 );
         add_filter( 'pre_set_site_transient_update_plugins', [ $this, 'plugin_check_update' ] );
 	    add_filter( 'site_transient_update_plugins', [ $this, 'plugin_filter_stale_update' ] );
     }
+
+	/**
+	 * Returns true if this plugin is currently being upgraded by WP_Upgrader.
+	 *
+	 * Intended usage in the plugin bootstrap file:
+	 * - if ( ( new \WP_Tools\PluginUpdate(...) )->is_upgrading() ) { return; }
+	 */
+	public function is_upgrading(): bool {
+		return (bool) get_site_transient( $this->get_upgrading_transient_key() );
+	}
+
+	/**
+	 * Set the upgrading flag just before WordPress starts replacing plugin files.
+	 *
+	 * @param bool|mixed $response Unused.
+	 * @param array      $hook_extra Extra args from WP_Upgrader.
+	 * @return mixed
+	 * @noinspection PhpUnusedParameterInspection
+	 */
+	public function before_install( mixed $response, array $hook_extra ): mixed {
+		if ( $this->is_target_plugin_upgrade( $hook_extra ) ) {
+			set_site_transient( $this->get_upgrading_transient_key(), time(), 10 * MINUTE_IN_SECONDS );
+		}
+		return $response;
+	}
+
+	/**
+	 * Clear upgrading flag after files have been installed.
+	 *
+	 * @param bool|mixed $response Unused.
+	 * @param array      $hook_extra Extra args from WP_Upgrader.
+	 * @return mixed
+	 * @noinspection PhpUnusedParameterInspection
+	 */
+	public function after_install( mixed $response, array $hook_extra ): mixed {
+		if ( $this->is_target_plugin_upgrade( $hook_extra ) ) {
+			delete_site_transient( $this->get_upgrading_transient_key() );
+		}
+		return $response;
+	}
 
 	/**
 	 * After plugin update steps.
@@ -43,11 +93,16 @@ class PluginUpdate {
 			if ( ! empty( $options['plugins'] ) ) {
 				foreach ( $options['plugins'] as $plugin ) {
 					if ( $this->basename === $plugin && $this->upgrade_action ) {
+						// Ensure the upgrading flag is cleared even if post-install did not run.
+						delete_site_transient( $this->get_upgrading_transient_key() );
+
 						// Schedule upgrade to run in a fresh PHP session to avoid opcode cache issues.
-						wp_schedule_single_event(
-							time() + 10, // Small delay to ensure new files are loaded.
-							$this->upgrade_action
-						);
+						if ( ! wp_next_scheduled( $this->upgrade_action ) ) {
+							wp_schedule_single_event(
+								time() + max( 1, $this->upgrade_delay_seconds ),
+								$this->upgrade_action
+							);
+						}
 					}
 				}
 			}
@@ -118,4 +173,33 @@ class PluginUpdate {
 
         return $transient;
     }
+
+	/**
+	 * @param array $hook_extra Extra args from WP_Upgrader.
+	 * @return bool
+	 */
+	private function is_target_plugin_upgrade( array $hook_extra ): bool {
+		// Expected shapes:
+		// - ['plugin' => 'my-plugin/my-plugin.php']
+		// - ['plugins' => ['my-plugin/my-plugin.php', ...]]
+		$plugin  = $hook_extra['plugin'] ?? null;
+		$plugins = $hook_extra['plugins'] ?? null;
+
+		if ( is_string( $plugin ) ) {
+			return $plugin === $this->basename;
+		}
+		if ( is_array( $plugins ) ) {
+			return in_array( $this->basename, $plugins, true );
+		}
+		return false;
+	}
+
+	/**
+	 * Get the transient key.
+	 *
+	 * @return string
+	 */
+	private function get_upgrading_transient_key(): string {
+		return self::UPGRADING_TRANSIENT_PREFIX . md5( $this->basename );
+	}
 }
