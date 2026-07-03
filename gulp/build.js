@@ -1,7 +1,7 @@
 /* eslint no-console: 0 */
 import { exec } from 'node:child_process';
 import { series } from 'gulp';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Client } from 'basic-ftp';
 import dotenv from 'dotenv';
@@ -49,13 +49,13 @@ function incrementVersion( cb ) {
 			`Version updated from ${ currentVersion } to ${ newVersion }`
 		);
 
-		// Update farmsaround.php header
+		// Update plugin.php header
 		updatePluginHeader( newVersion );
 
-		// Update farmsaround version
+		// Update plugin version
 		updatePluginVersionFile( newVersion );
 
-		// Update farmsaround readme
+		// Update plugin readme
 		updateReadme( newVersion );
 		cb();
 	} catch ( error ) {
@@ -136,6 +136,22 @@ function composerUpdate( cb ) {
 	);
 }
 
+function cleanBuildDir( cb ) {
+	const buildDir = process.env.BUILD_DIR || resolve( './build' );
+	try {
+		if ( existsSync( buildDir ) ) {
+			rmSync( buildDir, { recursive: true, force: true } );
+			console.log( `Cleaned build directory: ${ buildDir }` );
+		} else {
+			console.log( `Build directory does not exist: ${ buildDir }` );
+		}
+		cb();
+	} catch ( error ) {
+		console.error( 'Error cleaning build directory:', error );
+		cb( error );
+	}
+}
+
 function checkNamespaces( cb ) {
 	const projectRoot = process.env.PROJECT_ROOT || process.cwd();
 	try {
@@ -148,7 +164,7 @@ function checkNamespaces( cb ) {
 	}
 }
 
-// Function to run an npm script
+// Function to run the npm-script.
 function npmBuild( cb ) {
 	exec( 'npm run build', function ( err, stdout, stderr ) {
 		console.log( stdout );
@@ -184,7 +200,7 @@ function updateJson( cb ) {
 		( p ) => p.name === 'johnpbloch/wordpress'
 	);
 	if ( ! wpPackage ) {
-		throw new Error( 'WordPress niet gevonden in composer.lock' );
+		throw new Error( 'WordPress not found in composer.lock' );
 	}
 	const wpVersion = wpPackage.version.replace( /^v/, '' );
 
@@ -237,7 +253,7 @@ async function uploadFiles() {
 		);
 		console.log( 'Files uploaded' );
 	} catch ( err ) {
-		console.error( 'FTP fout:', err );
+		console.error( 'FTP error:', err );
 	} finally {
 		client.close();
 	}
@@ -250,6 +266,7 @@ function deploy( cb ) {
 
 // Export the default task or series of tasks
 export default series(
+	cleanBuildDir,
 	incrementVersion,
 	composerUpdate,
 	checkNamespaces,
@@ -260,4 +277,4 @@ export default series(
 );
 
 // Export individual tasks for flexibility
-export { incrementVersion, deploy, checkNamespaces };
+export { incrementVersion, deploy, checkNamespaces, cleanBuildDir };
