@@ -64,7 +64,7 @@ function incrementVersion( cb ) {
 	}
 }
 
-// Function to update plugin header in farmsaround.php
+// Function to update plugin header
 function updatePluginHeader( version ) {
 	try {
 		const pluginPath = resolve( `./${ packageJson.name }.php` );
@@ -124,10 +124,10 @@ function updateReadme( version ) {
 	}
 }
 
-// Function to run a Composer command
-function composerUpdate( cb ) {
+// Function to install the plugin delivery vendor dependencies.
+function composerInstall( cb ) {
 	exec(
-		'composer update --no-autoloader --no-dev --verbose',
+		'composer install --no-autoloader --no-dev --verbose',
 		function ( err, stdout, stderr ) {
 			console.log( stdout );
 			console.error( stderr );
@@ -135,6 +135,19 @@ function composerUpdate( cb ) {
 		}
 	);
 }
+
+// Function to install the dev dependencies.
+function composerRestoreDev( cb ) {
+	exec(
+		'composer install --verbose',
+		function ( err, stdout, stderr ) {
+			console.log( stdout );
+			console.error( stderr );
+			cb( err );
+		}
+	);
+}
+
 
 function cleanBuildDir( cb ) {
 	const buildDir = process.env.BUILD_DIR || resolve( './build' );
@@ -268,12 +281,13 @@ function deploy( cb ) {
 export default series(
 	cleanBuildDir,
 	incrementVersion,
-	composerUpdate,
+	composerInstall,
 	checkNamespaces,
 	npmBuild,
 	composerOptimize,
 	npmZip,
-	deploy
+	deploy,
+	composerRestoreDev
 );
 
 // Export individual tasks for flexibility
