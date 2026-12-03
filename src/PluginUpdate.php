@@ -11,6 +11,8 @@ namespace WP_Tools;
  */
 class PluginUpdate {
 
+	use RemoteRelease;
+
 	/**
 	 * Site transient key prefix used to indicate an upgrade is in progress.
 	 */
@@ -119,27 +121,8 @@ class PluginUpdate {
         if ( empty( $transient->checked ) ) {
             return $transient;
         }
-        $remote = wp_remote_get(
-            $this->remote_url,
-            [
-                'timeout' => 10,
-                'headers' => [ 'Accept' => 'application/json' ],
-            ]
-        );
-        if ( is_wp_error( $remote ) || 200 !== wp_remote_retrieve_response_code( $remote ) ) {
-            return $transient;
-        }
-
-        $response = json_decode( wp_remote_retrieve_body( $remote ) );
-        if ( ! $response ) {
-            return $transient;
-        }
-
-        if ( 'production' === wp_get_environment_type() && 1 !== preg_match( '/^\d+(\.\d+)*$/', $response->version ) ) {
-            return $transient; // Production should not check for beta versions.
-        }
-
-        if ( version_compare( $this->version, $response->version, '<' ) ) {
+        $response = $this->fetch_newer_release( $this->version, $this->remote_url );
+        if ( $response ) {
             $transient->response[ $this->basename ] = (object) [
                 'slug'         => dirname( $this->basename ),
                 'plugin'       => $this->basename,
