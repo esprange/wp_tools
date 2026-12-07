@@ -1,6 +1,6 @@
 {
 	"name": "@esprange/wp_tools",
-	"version": "1.4.0",
+	"version": "1.4.1",
 	"main": "index.js",
 	"author": "Eric Sprangers",
 	"private": true,

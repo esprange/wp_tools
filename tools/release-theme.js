@@ -2,7 +2,9 @@
 /**
  * Release a theme: bump the version, create the zip and publish it for the theme updater (src/ThemeUpdate.php).
  *
- * Usage (from the theme directory): node ./node_modules/@esprange/wp_tools/tools/release-theme.js [--alpha|--beta|--stable] [--no-deploy]
+ * Usage (from the theme directory): node ./node_modules/@esprange/wp_tools/tools/release-theme.js [--alpha|--beta] [--no-deploy]
+ *
+ * Without --alpha or --beta the new version is stable (x.y.z), whatever the suffix of the current version.
  *
  * Configuration in package.json of the theme:
  *   "wpTools": { "themeRelease": {
@@ -46,15 +48,14 @@ function parseVersion( version ) {
 }
 
 function getNextVersion( currentVersion ) {
-	const { major, minor, patch, suffix } = parseVersion( currentVersion );
-	let nextSuffix = suffix;
+	const { major, minor, patch } = parseVersion( currentVersion );
+	let nextSuffix = '';
 
+	// Like the plugin build (gulp/build.js): a stable version unless --alpha or --beta is given.
 	if ( process.argv.includes( '--alpha' ) ) {
 		nextSuffix = '-alpha';
 	} else if ( process.argv.includes( '--beta' ) ) {
 		nextSuffix = '-beta';
-	} else if ( process.argv.includes( '--stable' ) ) {
-		nextSuffix = '';
 	}
 
 	return `${ major }.${ minor }.${ patch + 1 }${ nextSuffix }`;
